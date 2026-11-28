@@ -39,6 +39,10 @@ sealed class BtMessage {
     data class Chat(val messageKey: String) : BtMessage()
 
     @Serializable
+    @SerialName("AUDIO_TRIGGER")
+    data class AudioTrigger(val soundId: String) : BtMessage()
+
+    @Serializable
     @SerialName("OPPONENT_CARD")
     data class OpponentCard(val cardAssetName: String) : BtMessage()
 }

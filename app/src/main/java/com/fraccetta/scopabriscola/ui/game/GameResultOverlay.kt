@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.fraccetta.scopabriscola.sound.SoundManager
 import com.fraccetta.scopabriscola.ui.theme.CardCream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -75,6 +76,11 @@ fun GameResultOverlay(
                 }
             }
             pickedFilename = if (files.isNotEmpty()) files.random() else null
+        val picked = pickedFilename
+        if (picked != null) {
+            val idx = Regex("_(\\d+)\\.").find(picked)?.groupValues?.get(1)
+            if (idx != null) SoundManager.playResultSound("${resultKey}_$idx", isLocalWin)
+        }
         }
         val filename = pickedFilename ?: return@LaunchedEffect
         resultImage = withContext(Dispatchers.IO) {

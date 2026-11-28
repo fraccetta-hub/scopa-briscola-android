@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,7 +95,9 @@ fun ScoponeGameScreen(
         onNextGame = viewModel::onNextGame,
         onDisconnectionRetry = viewModel::onDisconnectionRetry,
         onDisconnectionAbandon = viewModel::onDisconnectionAbandon,
-        onClearCaptureResult = viewModel::clearCaptureResult
+        onClearCaptureResult = viewModel::clearCaptureResult,
+        onSendChat = viewModel::sendChat,
+        onToggleChat = viewModel::toggleChat
     )
 }
 
@@ -106,11 +110,14 @@ private fun ScoponeTableContent(
     onNextGame: () -> Unit,
     onDisconnectionRetry: () -> Unit,
     onDisconnectionAbandon: () -> Unit,
-    onClearCaptureResult: () -> Unit
+    onClearCaptureResult: () -> Unit,
+    onSendChat: (String) -> Unit = {},
+    onToggleChat: () -> Unit = {}
 ) {
     val state = uiState.state
     val localPlayer = uiState.localPlayer
     val partnerPlayer = localPlayer xor 2  // 0↔2, 1↔3
+    val isSolo = uiState.btMode == 0
     // CCW: nextPlayer(P) = left, prevPlayer(P) = right
     val leftPlayer = ScoponeGame.nextPlayer(localPlayer)
     val rightPlayer = when (localPlayer) { 0 -> 1; 1 -> 2; 2 -> 3; else -> 0 }
@@ -530,6 +537,89 @@ private fun ScoponeTableContent(
                 },
                 confirmButton = { TextButton(onClick = { showReplayDialog = false }) { Text("OK") } }
             )
+        }
+
+        // ── Chat UI (multiplayer only) ────────────────────────────────
+        if (!isSolo) {
+            val predefinedMessages = listOf("Nice move!", "Nooo!", "Good luck!", "Great!", "Too bad...", "Almost there")
+            val chatListState = androidx.compose.foundation.lazy.rememberLazyListState()
+            var chatInput by remember { mutableStateOf("") }
+            LaunchedEffect(uiState.chatMessages.size) {
+                if (uiState.chatMessages.isNotEmpty()) chatListState.animateScrollToItem(uiState.chatMessages.size - 1)
+            }
+            AnimatedVisibility(
+                visible = uiState.showChat,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 72.dp),
+                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)) +
+                        androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(200)) { it },
+                exit  = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) +
+                        androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(200)) { it }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(240.dp)
+                        .background(Color(0xDD0D1F33), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (uiState.chatMessages.isNotEmpty()) {
+                        LazyColumn(
+                            state = chatListState,
+                            modifier = Modifier.fillMaxWidth().height(120.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(uiState.chatMessages) { msg ->
+                                androidx.compose.material3.Text(
+                                    text = if (msg.isMine) "Io: ${msg.text}" else "${uiState.opponentName ?: "Avv"}: ${msg.text}",
+                                    fontSize = 11.sp,
+                                    color = if (msg.isMine) AccentGold else CardCream,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = chatInput,
+                            onValueChange = { chatInput = it },
+                            placeholder = { androidx.compose.material3.Text("Scrivi...", fontSize = 11.sp, color = CardCream.copy(alpha = 0.5f)) },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = CardCream, unfocusedTextColor = CardCream,
+                                focusedBorderColor = AccentGold, unfocusedBorderColor = CardCream.copy(alpha = 0.4f)
+                            ),
+                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = {
+                                if (chatInput.isNotBlank()) { onSendChat(chatInput.trim()); chatInput = "" }
+                            })
+                        )
+                        Box(
+                            modifier = Modifier.padding(start = 4.dp).size(32.dp)
+                                .background(AccentGold, androidx.compose.foundation.shape.CircleShape)
+                                .clickable { if (chatInput.isNotBlank()) { onSendChat(chatInput.trim()); chatInput = "" } },
+                            contentAlignment = Alignment.Center
+                        ) { androidx.compose.material3.Text("▶", fontSize = 12.sp, color = Color.White) }
+                    }
+                    predefinedMessages.forEach { msg ->
+                        androidx.compose.material3.Text(
+                            text = msg, fontSize = 12.sp, color = CardCream,
+                            modifier = Modifier.fillMaxWidth()
+                                .background(Color(0x33FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                                .clickable { onSendChat(msg) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 16.dp)
+                    .size(48.dp).background(AccentGold, androidx.compose.foundation.shape.CircleShape)
+                    .clickable { onToggleChat() },
+                contentAlignment = Alignment.Center
+            ) { androidx.compose.material3.Text(text = "💬", fontSize = 20.sp) }
         }
     }
 }

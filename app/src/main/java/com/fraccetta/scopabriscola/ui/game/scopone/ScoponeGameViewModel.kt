@@ -35,6 +35,7 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 
 data class ScoponeCaptureResult(val cards: List<Card>, val localWon: Boolean)
+data class ScoponeChatMessage(val text: String, val isMine: Boolean)
 
 data class ScoponeUiState(
     val state: ScoponeState,
@@ -50,7 +51,10 @@ data class ScoponeUiState(
     val lastCaptureResult: ScoponeCaptureResult? = null,
     val lastCaptureDisplay: ScoponeCaptureResult? = null,
     val matchId: Int = 0,
-    val opponentLastCard: Card? = null
+    val opponentLastCard: Card? = null,
+    val chatMessages: List<ScoponeChatMessage> = emptyList(),
+    val showChat: Boolean = false,
+    val chatPinned: Boolean = false
 )
 
 @HiltViewModel
@@ -68,6 +72,7 @@ class ScoponeGameViewModel @Inject constructor(
     private val isServer: Boolean = GameSession.isServer
     private val isSolo: Boolean = GameSession.isSolo
     private var cardPlayPending = false
+    private var chatHideJob: Job? = null
 
     private val emptyState = ScoponeState(
         tableCards = emptyList(),
@@ -347,6 +352,8 @@ class ScoponeGameViewModel @Inject constructor(
                         else -> {}
                     }
                 }
+                is BtMessage.Chat -> receiveChat(msg.messageKey, isMine = false)
+                is BtMessage.AudioTrigger -> SoundManager.playEasterEgg(msg.soundId)
                 else -> {}
             }
         } else {
@@ -409,6 +416,8 @@ class ScoponeGameViewModel @Inject constructor(
                     val card = cardLookup[msg.cardAssetName] ?: return
                     showOpponentCard(card)
                 }
+                is BtMessage.Chat -> receiveChat(msg.messageKey, isMine = false)
+                is BtMessage.AudioTrigger -> SoundManager.playEasterEgg(msg.soundId)
                 else -> {}
             }
         }
@@ -425,6 +434,45 @@ class ScoponeGameViewModel @Inject constructor(
             delay(1800)
             _uiState.update { it.copy(opponentLastCard = null) }
         }
+    }
+
+    fun sendChat(text: String) {
+        val word = text.trim().lowercase()
+        if (word in SoundManager.easterEggs) {
+            transport.send(BtMessage.AudioTrigger("easter_$word"))
+        } else {
+            transport.send(BtMessage.Chat(text))
+            receiveChat(text, isMine = true)
+        }
+    }
+
+    private fun receiveChat(text: String, isMine: Boolean) {
+        _uiState.update { state ->
+            val newMsg = ScoponeChatMessage(text, isMine)
+            val alreadyOpen = state.showChat
+            state.copy(
+                chatMessages = (state.chatMessages + newMsg).takeLast(50),
+                showChat = true,
+                chatPinned = alreadyOpen && state.chatPinned
+            )
+        }
+        if (!_uiState.value.chatPinned) {
+            chatHideJob?.cancel()
+            chatHideJob = viewModelScope.launch {
+                delay(8000)
+                if (!_uiState.value.chatPinned) {
+                    _uiState.update { it.copy(showChat = false) }
+                }
+            }
+        }
+    }
+
+    fun toggleChat() {
+        _uiState.update {
+            val newVisible = !it.showChat
+            it.copy(showChat = newVisible, chatPinned = newVisible)
+        }
+        if (!_uiState.value.showChat) chatHideJob?.cancel()
     }
 
     fun triggerScopaFlash() {
@@ -457,7 +505,6 @@ class ScoponeGameViewModel @Inject constructor(
         if (state.phase == ScoponePhase.SESSION_END) {
             val myTeam = ScoponeGame.teamOf(localPlayer)
             val localWon = state.teamSessionWins[myTeam] >= state.teamSessionWins[1 - myTeam]
-            if (localWon) SoundManager.playWin() else SoundManager.playLose()
             val winner = if (localWon) "1" else "2"
             viewModelScope.launch { _navigationEvent.emit("result/$winner/scopone") }
         }

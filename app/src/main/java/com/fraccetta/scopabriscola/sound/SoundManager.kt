@@ -1,8 +1,10 @@
 package com.fraccetta.scopabriscola.sound
 
+import android.content.res.AssetManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,6 +16,14 @@ object SoundManager {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val sampleRate = 44100
     @Volatile var enabled: Boolean = true
+    private var assetMgr: AssetManager? = null
+
+    // Trigger words for easter eggs — file: sounds/easter_<word>.m4a
+    val easterEggs: Set<String> = setOf(
+        "culo", "mipiace", "nonvincerai", "pua", "tavapiaciutu", "tuttitu", "vergogna"
+    )
+
+    fun init(assetManager: AssetManager) { assetMgr = assetManager }
 
     fun playCard()            { if (enabled) scope.launch { synthesizeAndPlay(cardBuffer()) } }
     fun playScopa()           { if (enabled) scope.launch { synthesizeAndPlay(scopaBuffer()) } }
@@ -21,6 +31,44 @@ object SoundManager {
     fun playOpponentCapture() { if (enabled) scope.launch { synthesizeAndPlay(opponentCaptureBuffer()) } }
     fun playWin()             { if (enabled) scope.launch { synthesizeAndPlay(winBuffer()) } }
     fun playLose()            { if (enabled) scope.launch { synthesizeAndPlay(loseBuffer()) } }
+
+    fun playResultSound(soundId: String, isWin: Boolean) {
+        if (!enabled) return
+        scope.launch {
+            try {
+                val afd = assetMgr?.openFd("sounds/$soundId.m4a") ?: run {
+                    synthesizeAndPlay(if (isWin) winBuffer() else loseBuffer()); return@launch
+                }
+                val mp = MediaPlayer()
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                mp.prepare()
+                mp.setOnCompletionListener { it.release() }
+                mp.start()
+            } catch (_: Exception) {
+                synthesizeAndPlay(if (isWin) winBuffer() else loseBuffer())
+            }
+        }
+    }
+
+    fun playEasterEgg(soundId: String) {
+        if (!enabled) return
+        scope.launch {
+            try {
+                val afd = assetMgr?.openFd("sounds/$soundId.m4a") ?: run {
+                    synthesizeAndPlay(easterBeepBuffer()); return@launch
+                }
+                val mp = MediaPlayer()
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                mp.prepare()
+                mp.setOnCompletionListener { it.release() }
+                mp.start()
+            } catch (_: Exception) {
+                synthesizeAndPlay(easterBeepBuffer())
+            }
+        }
+    }
 
     // ── Synthesis helpers ────────────────────────────────────────────────────
 
@@ -105,6 +153,16 @@ object SoundManager {
             val env = exp(-t * 2.0)
             phase += 2 * PI * freq / sampleRate
             pcm(sin(phase) * 0.8 * env)
+        }
+    }
+
+    /** Short ascending beep: fallback when easter egg file not found */
+    private fun easterBeepBuffer(): ShortArray {
+        val samples = (sampleRate * 0.3).toInt()
+        return ShortArray(samples) { i ->
+            val t = i.toDouble() / sampleRate
+            val env = exp(-t * 8.0)
+            pcm(sin(2 * PI * (880.0 + t * 440.0) * t) * env)
         }
     }
 

@@ -144,9 +144,8 @@ fun ScopaTableContent(
     val state = uiState.state
     val isMyTurn = state.currentPlayer == uiState.localPlayer
     val localHand = if (uiState.localPlayer == 1) state.player1Hand else state.player2Hand
-    var dealtCount by remember { mutableIntStateOf(0) }
+    var dealtCount by remember(uiState.matchId) { mutableIntStateOf(0) }
     LaunchedEffect(uiState.matchId) {
-        dealtCount = 0
         repeat(3) { i ->
             kotlinx.coroutines.delay(160L)
             dealtCount = i + 1
@@ -798,18 +797,26 @@ fun BackCardImage(modifier: Modifier = Modifier) {
     }
 }
 
+private val cardBitmapCache = mutableMapOf<String, ImageBitmap>()
+
 @Composable
 fun CardImage(card: Card, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var bitmap by remember(card.assetName) { mutableStateOf<ImageBitmap?>(null) }
+    var bitmap by remember(card.assetName) { mutableStateOf(cardBitmapCache[card.assetName]) }
 
     LaunchedEffect(card.assetName) {
-        bitmap = withContext(Dispatchers.IO) {
-            try {
-                context.assets.open("cards/${card.assetName}.webp").use { stream ->
-                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                }
-            } catch (_: Exception) { null }
+        if (bitmap == null) {
+            val loaded = withContext(Dispatchers.IO) {
+                try {
+                    context.assets.open("cards/${card.assetName}.webp").use { stream ->
+                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    }
+                } catch (_: Exception) { null }
+            }
+            if (loaded != null) {
+                cardBitmapCache[card.assetName] = loaded
+                bitmap = loaded
+            }
         }
     }
 

@@ -326,6 +326,7 @@ class ScopaGameViewModel @Inject constructor(
                     }
                 }
                 is BtMessage.Chat -> receiveChat(msg.messageKey, isMine = false)
+                is BtMessage.AudioTrigger -> SoundManager.playEasterEgg(msg.soundId)
                 else -> {}
             }
         } else {
@@ -382,6 +383,7 @@ class ScopaGameViewModel @Inject constructor(
                 }
                 is BtMessage.SetArena -> _uiState.update { it.copy(arenaName = msg.arenaName) }
                 is BtMessage.Chat -> receiveChat(msg.messageKey, isMine = false)
+                is BtMessage.AudioTrigger -> SoundManager.playEasterEgg(msg.soundId)
                 is BtMessage.OpponentCard -> {
                     val card = cardLookup[msg.cardAssetName] ?: return
                     showOpponentCard(card)
@@ -405,8 +407,13 @@ class ScopaGameViewModel @Inject constructor(
     }
 
     fun sendChat(text: String) {
-        transport.send(BtMessage.Chat(text))
-        receiveChat(text, isMine = true)
+        val word = text.trim().lowercase()
+        if (word in SoundManager.easterEggs) {
+            transport.send(BtMessage.AudioTrigger("easter_$word"))
+        } else {
+            transport.send(BtMessage.Chat(text))
+            receiveChat(text, isMine = true)
+        }
     }
 
     private fun receiveChat(text: String, isMine: Boolean) {
@@ -479,7 +486,6 @@ class ScopaGameViewModel @Inject constructor(
         if (state.phase == ScopaPhase.SESSION_END) {
             val absoluteWinner = if (state.player1SessionWins >= state.player2SessionWins) 1 else 2
             val relativeWinner = if (absoluteWinner == localPlayer) 1 else 2
-            if (relativeWinner == 1) SoundManager.playWin() else SoundManager.playLose()
             GameSession.lastMaxConsecutiveScope = maxConsecutiveScope
             viewModelScope.launch { _navigationEvent.emit("result/$relativeWinner/scopa") }
         }
